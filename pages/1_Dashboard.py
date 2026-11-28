@@ -143,23 +143,6 @@ with best_worst_right:
     st.markdown("**Bottom 10 · Lowest wastage share**")
     st.dataframe(district_rank.nsmallest(10, "wastage_share").rename(columns={"state":"State","district":"District","wastage":"Wastage (kg)","wastage_share":"Wastage (%)"}), hide_index=True, use_container_width=True)
 
-st.subheader("Risk profile and operational drivers")
-risk_col, scatter_col = st.columns(2, gap="medium")
-with risk_col:
-    risk_split = filtered["risk_level"].value_counts().rename_axis("Risk level").reset_index(name="Records")
-    fig_risk = px.pie(risk_split, names="Risk level", values="Records", hole=.62, color="Risk level",
-                      color_discrete_map={"Low":COLORS["sage"],"Medium":COLORS["gold"],"High":COLORS["rust"],"Unknown":"#A7AAA2"})
-    fig_risk.update_traces(textposition="inside", textinfo="percent+label")
-    fig_risk.update_layout(height=390, paper_bgcolor=PLOT_BG, margin=dict(l=10,r=10,t=30,b=10), font=dict(color="#203A30"))
-    st.plotly_chart(fig_risk, use_container_width=True)
-with scatter_col:
-    fig_scatter = px.scatter(filtered, x="damaged_stock_kg", y="wastage_percent", color="risk_level",
-                             size="wastage_kg", hover_data=["state","district","commodity","month"],
-                             color_discrete_map={"Low":COLORS["sage"],"Medium":COLORS["gold"],"High":COLORS["rust"]})
-    fig_scatter.update_layout(xaxis_title="Damaged stock (kg)", yaxis_title="Wastage (%)")
-    polish(fig_scatter, 390)
-    st.plotly_chart(fig_scatter, use_container_width=True)
-
 delay_col, capacity_col = st.columns(2, gap="medium")
 with delay_col:
     fig_delay = px.box(filtered, x="delay_band", y="wastage_percent", color="delay_band",
