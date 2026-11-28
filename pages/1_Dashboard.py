@@ -1,6 +1,12 @@
+import json
 import re
+import unicodedata
+from urllib.request import urlopen
+
+import pandas as pd
+import plotly.express as px
 import streamlit as st
-import streamlit.components.v1 as components
+
 from utils.data_loader import load_dataset
 from utils.theme import apply_theme
 from utils.navigation import render_top_nav
@@ -8,306 +14,220 @@ from utils.navigation import render_top_nav
 apply_theme()
 render_top_nav("dashboard")
 
-st.title("Food Waste Dashboard")
-st.caption("Geographic coverage and records across the dataset.")
+st.title("Food Waste Analytics")
+st.caption("Explore wastage patterns across locations, commodities and time.")
 
 data = load_dataset()
 if data is None:
     st.error("Dataset missing. Add data/raw/Datasetfood.csv.")
     st.stop()
 
-records_count = int(len(data))
-states_count = int(data["state"].nunique())
-districts_count = int(data["district"].nunique())
-blocks_count = int(data.loc[data["block"].astype(str).str.upper() != "UNKNOWN", "block"].nunique())
+required = {
+    "state", "district", "block", "month", "commodity", "distributed_stock_kg",
+    "wastage_kg", "wastage_percent", "damaged_stock_kg", "risk_level",
+    "storage_capacity_kg", "opening_stock_kg", "received_stock_kg",
+    "delivery_delay_days",
+}
+missing = sorted(required - set(data.columns))
+if missing:
+    st.error(f"The dataset is missing columns required for analytics: {', '.join(missing)}")
+    st.stop()
 
-metric_html = f"""
-<div class="metrics-grid">
-  <div class="metric-card card-cyan">
-    <div class="metric-label">Records</div>
-    <div class="metric-value" data-target="{records_count}">0</div>
-  </div>
-  <div class="metric-card card-blue">
-    <div class="metric-label">States</div>
-    <div class="metric-value" data-target="{states_count}">0</div>
-  </div>
-  <div class="metric-card card-pink">
-    <div class="metric-label">Districts</div>
-    <div class="metric-value" data-target="{districts_count}">0</div>
-  </div>
-  <div class="metric-card card-violet">
-    <div class="metric-label">Blocks</div>
-    <div class="metric-value" data-target="{blocks_count}">0</div>
-  </div>
-</div>
-<div class="metric-description" aria-label="Dashboard description"></div>
-<style>
-  * {{ box-sizing: border-box; }}
-  body {{ margin: 0; font-family: sans-serif; background: transparent; }}
-  .metrics-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }}
-  .metric-card {{
-    min-height: 140px; padding: 25px 24px;
-    opacity: 0;
-    transform: translateX(-34px) scale(.97);
-    position: relative;
-    border: 1px solid #D8D6C8;
-    border-radius: 14px;
-    box-shadow: 0 2px 7px rgba(37,54,44,.045);
-    transition: transform .24s ease, box-shadow .24s ease, border-color .24s ease;
-    background: #FBFAF5;
-    display: flex; flex-direction: column; justify-content: center;
-  }}
-  .metric-card:hover {{
-    transform: translateY(-5px) scale(1.012) !important;
-    border-color: #B4D92E;
-    box-shadow: 0 14px 26px rgba(8,127,91,.22), inset 0 1px 0 rgba(255,255,255,.9);
-  }}
-  .metric-card.is-visible {{
-    animation: cardSlideIn .58s cubic-bezier(.2,.75,.25,1) forwards;
-  }}
-  @keyframes cardSlideIn {{
-    from {{ opacity: 0; transform: translateX(-34px) scale(.97); }}
-    to {{ opacity: 1; transform: translateX(0) scale(1); }}
-  }}
-  .card-cyan, .card-blue, .card-pink, .card-violet {{ border: 1px solid #D8D6C8; background: #FBFAF5; }}
-  .metric-label {{ color: #69756C; font-size: 16px; font-weight: 700; margin-bottom: 12px; }}
-  .card-cyan .metric-value, .card-blue .metric-value, .card-pink .metric-value, .card-violet .metric-value {{ color:#204F3E; }}
-  .metric-value {{ color: #204F3E; font-family:Georgia,serif; font-size: clamp(30px, 3.2vw, 42px); line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }}
-  .metric-description {{
-    display: none;
-    margin-top: 18px;
-    color: #46506A;
-    font-weight: 600;
-    font-size: 20px;
-    line-height: 1.55;
-    min-height: 64px;
-    letter-spacing: .12px;
-    max-width: 1120px;
-  }}
-  .metric-description::after {{
-    content: "";
-    display: inline-block;
-    width: 2px;
-    height: 1em;
-    margin-left: 4px;
-    vertical-align: -2px;
-    background:  #B85F4C;
-    animation: typingCaret .8s steps(1) infinite;
-  }}
-  @keyframes typingCaret {{ 50% {{ opacity: 0; }} }}
-  @media (min-width: 701px) {{
-    .metric-description {{ display: block; }}
-  }}
-  @media (max-width: 700px) {{
-    .metrics-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }}
-    .metric-card {{ min-height: 112px; padding: 18px; border-radius: 18px; }}
-    .metric-label {{ font-size: 14px; margin-bottom: 8px; }}
-  }}
-  @media (prefers-reduced-motion: reduce) {{
-    .metric-value {{ transition: none; }}
-  }}
-</style>
-<script>
-  const cards = Array.from(document.querySelectorAll(".metric-card"));
-  const duration = 1250;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const description = document.querySelector(".metric-description");
-  const descriptionText = "Compare state-wise records, districts and blocks through the coverage table and chart to understand the geographic distribution of the dataset.";
-  if (description && window.matchMedia("(min-width: 701px)").matches) {{
-    if (reduced) {{
-      description.textContent = descriptionText;
-    }} else {{
-      let charIndex = 0;
-      const typeNext = () => {{
-        if (charIndex < descriptionText.length) {{
-          description.textContent += descriptionText.charAt(charIndex++);
-          window.setTimeout(typeNext, 18);
-        }}
-      }};
-      window.setTimeout(typeNext, 450);
-    }}
-  }}
-
-  function animateCount(element) {{
-    const target = Number(element.dataset.target);
-    const start = performance.now();
-    function tick(now) {{
-      const progress = Math.min((now - start) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      element.textContent = Math.round(target * eased).toLocaleString("en-IN");
-      if (progress < 1) requestAnimationFrame(tick);
-    }}
-    requestAnimationFrame(tick);
-  }}
-
-  if (reduced) {{
-    cards.forEach((card) => {{
-      card.classList.add("is-visible");
-      const value = card.querySelector(".metric-value");
-      value.textContent = Number(value.dataset.target).toLocaleString("en-IN");
-    }});
-  }} else {{
-    function showCard(index) {{
-      if (index >= cards.length) return;
-      const card = cards[index];
-      card.classList.add("is-visible");
-      const value = card.querySelector(".metric-value");
-      window.setTimeout(() => animateCount(value), 260);
-      // Reveal the next card 2 seconds after this card appears.
-      window.setTimeout(() => showCard(index + 1), 300);
-    }}
-    showCard(0);
-  }}
-</script>
-"""
-components.html(metric_html, height=245, scrolling=False)
-
-
-st.subheader("Geographic coverage")
-coverage = (
-    data[data["block"].astype(str).str.upper() != "UNKNOWN"]
-    .groupby("state", as_index=False)
-    .agg(districts=("district", "nunique"), blocks=("block", "nunique"), records=("state", "size"))
-    .sort_values("state")
+data = data.copy()
+data["month_date"] = pd.to_datetime(data["month"], format="%Y-%m", errors="coerce")
+for col in ["distributed_stock_kg", "wastage_kg", "wastage_percent", "damaged_stock_kg",
+            "storage_capacity_kg", "opening_stock_kg", "received_stock_kg", "delivery_delay_days"]:
+    data[col] = pd.to_numeric(data[col], errors="coerce")
+data = data.dropna(subset=["month_date", "wastage_kg", "wastage_percent"])
+data["risk_level"] = data["risk_level"].fillna("Unknown").astype(str).str.title()
+data["capacity_status"] = (
+    data["opening_stock_kg"].fillna(0) + data["received_stock_kg"].fillna(0)
+    > data["storage_capacity_kg"].fillna(float("inf"))
+).map({True: "Over capacity", False: "Within capacity"})
+data["delay_band"] = pd.cut(
+    data["delivery_delay_days"].fillna(0),
+    bins=[-1, 3, 7, 10, 60, float("inf")],
+    labels=["0–3 days", "4–7 days", "8–10 days", "11–60 days", "60+ days"],
 )
-coverage_html = coverage.to_html(index=False, border=0, classes="coverage-table")
 
-# Stagger each body row vertically by 0.05 seconds.
-row_index = 0
-def stagger_coverage_rows(match):
-    global row_index
-    body = match.group(1)
-    def add_row_delay(_):
-        global row_index
-        current_row = row_index
-        row_index += 1
-        return f'<tr style="--row-index: {current_row}; --row-delay: {current_row * 0.36:.2f}s;">'
-    body = re.sub(r"<tr>", add_row_delay, body)
-    return f"<tbody>{body}</tbody>"
+def clean_name(value):
+    value = unicodedata.normalize("NFKD", str(value))
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]", "", value.lower())
 
-coverage_html = re.sub(
-    r"<tbody>(.*?)</tbody>",
-    stagger_coverage_rows,
-    coverage_html,
-    flags=re.DOTALL,
+st.subheader("Explore the data")
+filter_cols = st.columns(4, gap="medium")
+all_states = sorted(data["state"].dropna().astype(str).unique())
+selected_states = filter_cols[0].multiselect("State", all_states, default=all_states, key="dash_states")
+state_scope = data[data["state"].isin(selected_states)] if selected_states else data.iloc[0:0]
+all_districts = sorted(state_scope["district"].dropna().astype(str).unique())
+selected_districts = filter_cols[1].multiselect("District", all_districts, default=all_districts, key="dash_districts")
+all_commodities = sorted(data["commodity"].dropna().astype(str).unique())
+selected_commodities = filter_cols[2].multiselect("Commodity", all_commodities, default=all_commodities, key="dash_commodities")
+min_month = data["month_date"].min().date()
+max_month = data["month_date"].max().date()
+month_range = filter_cols[3].date_input(
+    "Month range", value=(min_month, max_month), min_value=min_month, max_value=max_month,
+    key="dash_month_range",
 )
-# Allow enough iframe space for the header, every data row, borders and bottom padding.
-coverage_height = max(360, 78 + len(coverage) * 49)
+if isinstance(month_range, tuple) and len(month_range) == 2:
+    start_date, end_date = month_range
+else:
+    start_date = end_date = month_range
 
-coverage_component = f"""
-<div class="coverage-scroll">
-  {coverage_html}
-</div>
-<style>
-  * {{ box-sizing: border-box; }}
-  body {{ margin: 0; background: transparent; font-family: sans-serif; }}
-  .coverage-scroll {{ width: 100%; overflow-x: auto; border: 1px solid #D8D6C8; border-radius: 13px; margin-bottom: 4px; padding-bottom: 0; }}
-  .coverage-table {{
-    width: 100%; min-width: 0; border-collapse: separate;
-    border-spacing: 0; color: #293D33; font-size: 15px;
-    background: #FBFAF5; border-radius: 13px;
-    overflow: hidden;
-  }}
-  .coverage-table th, .coverage-table td {{
-    padding: 11px 13px; text-align: left; line-height: 1.3;
-    border-bottom: 1px solid #E1DFD4;
-    white-space: nowrap;
-  }}
-  .coverage-table th {{
-    color: #FFFFFF; font-weight: 800; letter-spacing:.08em; text-transform:uppercase;
-    background: #204F3E;
-  }}
-  .coverage-table tbody tr:nth-child(even) td {{ background:#F0EEE3; }}
-  .coverage-table tbody tr:nth-child(odd) td {{ background:#FBFAF5; }}
-  .coverage-table tbody tr:last-child td {{ border-bottom: 0; }}
-  .coverage-table tbody tr:hover td {{ background:#E7EADF; }}
-  @keyframes coverageHeadingIn {{
-    from {{ opacity: 0; transform: translateX(-26px); }}
-    to {{ opacity: 1; transform: translateX(0); }}
-  }}
-  @keyframes coverageCellIn {{
-    from {{ opacity: 0; transform: translateY(-16px) translateX(-10px) scale(.97); }}
-    to {{ opacity: 1; transform: translateY(0) translateX(0) scale(1); }}
-  }}
-  .coverage-table thead th {{
-    opacity: 0;
-    animation: coverageHeadingIn .55s cubic-bezier(.2,.75,.25,1) forwards;
-  }}
-  /* Slower diagonal wave: rows move downward while each column trails the previous one. */
-  .coverage-table thead th:nth-child(1) {{ animation-delay: 0s; }}
-  .coverage-table thead th:nth-child(2) {{ animation-delay: .55s; }}
-  .coverage-table thead th:nth-child(3) {{ animation-delay: 1.1s; }}
-  .coverage-table thead th:nth-child(4) {{ animation-delay: 1.65s; }}
-  .coverage-table tbody td {{
-    opacity: 0;
-    animation: coverageCellIn .55s cubic-bezier(.2,.75,.25,1) forwards;
-  }}
-  .coverage-table tbody td:nth-child(1) {{ animation-delay: calc(.35s + var(--row-delay)); }}
-  .coverage-table tbody td:nth-child(2) {{ animation-delay: calc(.9s + var(--row-delay)); }}
-  .coverage-table tbody td:nth-child(3) {{ animation-delay: calc(1.45s + var(--row-delay)); }}
-  .coverage-table tbody td:nth-child(4) {{ animation-delay: calc(2s + var(--row-delay)); }}
-  @media (max-width:700px) {{
-    .coverage-table {{ font-size:11px; }}
-    .coverage-table th, .coverage-table td {{ padding:10px 5px; white-space:normal; }}
-    .coverage-table th {{ letter-spacing:.035em; font-size:9px; }}
-  }}
-  @media (prefers-reduced-motion: reduce) {{
-    .coverage-table thead th, .coverage-table tbody td {{
-      opacity: 1; animation: none;
-    }}
-  }}
-</style>
-"""
-components.html(coverage_component, height=coverage_height, scrolling=False)
+filtered = data[
+    data["state"].isin(selected_states)
+    & data["district"].isin(selected_districts)
+    & data["commodity"].isin(selected_commodities)
+    & data["month_date"].dt.date.between(start_date, end_date)
+].copy()
 
-st.subheader("Records by state")
-state_counts = data.groupby("state").size().sort_values(ascending=False)
-chart_data = state_counts.rename_axis("State").reset_index(name="Records")
+if filtered.empty:
+    st.warning("No records match these filters. Select at least one state, district and commodity, and widen the month range.")
+    st.stop()
 
-# Use explicit axis typography so labels and tick values stay readable on mobile.
-import altair as alt
+total_waste = float(filtered["wastage_kg"].sum())
+total_distribution = float(filtered["distributed_stock_kg"].sum())
+average_risk = (total_waste / total_distribution * 100) if total_distribution else 0.0
+high_share = float((filtered["risk_level"] == "High").mean() * 100)
+damaged_total = float(filtered["damaged_stock_kg"].sum())
 
-state_chart = (
-    alt.Chart(chart_data)
-    .mark_bar(color="#1767B8")
-    .encode(
-        x=alt.X(
-            "State:N",
-            sort="-y",
-            axis=alt.Axis(
-                title=None,
-                labelAngle=-90,
-                labelFontSize=15,
-                labelFontWeight="bold",
-                labelColor="#263A32",
-                labelLimit=180,
-                labelPadding=12,
-                tickColor="#263A32",
-                domainColor="#657168",
-            ),
-        ),
-        y=alt.Y(
-            "Records:Q",
-            axis=alt.Axis(
-                title=None,
-                labelFontSize=15,
-                labelFontWeight="bold",
-                labelColor="#263A32",
-                format=",.0f",
-                gridColor="#D8D6C8",
-                gridOpacity=0.85,
-                tickColor="#657168",
-                domainColor="#657168",
-            ),
-        ),
-        tooltip=[
-            alt.Tooltip("State:N", title="State"),
-            alt.Tooltip("Records:Q", title="Records", format=","),
-        ],
+st.subheader("At a glance")
+kpis = st.columns(4, gap="medium")
+kpis[0].metric("Total wastage", f"{total_waste:,.0f} kg")
+kpis[1].metric("Average wastage share", f"{average_risk:.1f}%")
+kpis[2].metric("High-risk records", f"{high_share:.1f}%")
+kpis[3].metric("Damaged stock", f"{damaged_total:,.0f} kg")
+
+COLORS = {"green": "#204F3E", "sage": "#6F9B83", "rust": "#B85F4C", "gold": "#D99A3D", "blue": "#3977A8"}
+PLOT_BG = "#FBFAF5"
+GRID = "#E1DFD4"
+
+def polish(fig, height=390):
+    fig.update_layout(
+        height=height, paper_bgcolor=PLOT_BG, plot_bgcolor=PLOT_BG,
+        font=dict(color="#203A30", size=12),
+        margin=dict(l=22, r=18, t=48, b=35),
+        legend=dict(bgcolor="rgba(0,0,0,0)", orientation="h", y=1.12, x=0),
     )
-    .properties(height=410, padding={"left": 8, "right": 12, "top": 8, "bottom": 8})
-    .configure_view(strokeOpacity=0)
-    .configure(background="#F4F2E9")
-)
-st.altair_chart(state_chart, use_container_width=True)
+    fig.update_xaxes(gridcolor=GRID, zerolinecolor=GRID, title_font_color="#203A30")
+    fig.update_yaxes(gridcolor=GRID, zerolinecolor=GRID, title_font_color="#203A30")
+    return fig
 
+st.subheader("India · State wastage map")
+st.caption("States are shaded by the selected period's weighted wastage share. Only states represented in the filtered dataset are coloured.")
+state_map = filtered.groupby("state", as_index=False).agg(
+    wastage=("wastage_kg", "sum"), distribution=("distributed_stock_kg", "sum")
+)
+state_map["wastage_share"] = (state_map["wastage"] / state_map["distribution"].replace(0, float("nan"))) * 100
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def load_india_geojson():
+    url = "https://static.geodataviewer.com/datasets/india-states.geojson"
+    with urlopen(url, timeout=12) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+try:
+    india_geo = load_india_geojson()
+    feature_names = {}
+    for feature in india_geo.get("features", []):
+        props = feature.get("properties", {})
+        feature_names[clean_name(props.get("shapeName", ""))] = props.get("shapeName", "")
+    state_map["map_state"] = state_map["state"].map(lambda name: feature_names.get(clean_name(name)))
+    map_data = state_map.dropna(subset=["map_state", "wastage_share"])
+    if not map_data.empty:
+        fig_map = px.choropleth(
+            map_data, geojson=india_geo, locations="map_state",
+            featureidkey="properties.shapeName", color="wastage_share",
+            color_continuous_scale=["#E6F0E9", "#83B69A", "#246247", "#A94E3D"],
+            hover_name="state",
+            hover_data={"wastage_share": ":.2f", "wastage": ":,.0f", "distribution": ":,.0f", "map_state": False},
+            labels={"wastage_share": "Wastage share (%)", "wastage": "Wastage (kg)", "distribution": "Distribution (kg)"},
+        )
+        fig_map.update_geos(fitbounds="locations", visible=False, bgcolor=PLOT_BG)
+        fig_map.update_layout(height=520, paper_bgcolor=PLOT_BG, margin=dict(l=0, r=0, t=12, b=0), coloraxis_colorbar=dict(title="Wastage %"))
+        st.plotly_chart(fig_map, use_container_width=True)
+    else:
+        st.info("No selected states could be matched to the map boundary names.")
+except Exception:
+    st.info("The state boundary file could not be loaded. The ranked state snapshot below remains available.")
+top_state = state_map.sort_values("wastage_share", ascending=False).head(5)
+st.dataframe(top_state.rename(columns={"state":"State","wastage":"Wastage (kg)","distribution":"Distribution (kg)","wastage_share":"Wastage share (%)"}), hide_index=True, use_container_width=True)
+
+st.subheader("Seasonality · State × month")
+heat = filtered.groupby(["state", "month"], as_index=False).agg(
+    wastage=("wastage_kg", "sum"), distribution=("distributed_stock_kg", "sum")
+)
+heat["wastage_share"] = (heat["wastage"] / heat["distribution"].replace(0, float("nan"))) * 100
+heat_pivot = heat.pivot(index="state", columns="month", values="wastage_share").fillna(0)
+if not heat_pivot.empty:
+    fig_heat = px.imshow(heat_pivot, aspect="auto", color_continuous_scale=["#F3F1E8", "#A9C9B2", "#204F3E"], labels=dict(x="Month", y="State", color="Wastage %"))
+    polish(fig_heat, max(360, 28 * len(heat_pivot) + 110))
+    st.plotly_chart(fig_heat, use_container_width=True)
+
+st.subheader("Monthly wastage trend by commodity")
+trend = filtered.groupby(["month_date", "commodity"], as_index=False).agg(wastage=("wastage_kg", "sum"))
+fig_trend = px.line(trend, x="month_date", y="wastage", color="commodity", markers=True, color_discrete_sequence=[COLORS["green"], COLORS["rust"], COLORS["blue"], COLORS["gold"], COLORS["sage"]])
+fig_trend.update_layout(xaxis_title="Month", yaxis_title="Wastage (kg)")
+polish(fig_trend, 410)
+st.plotly_chart(fig_trend, use_container_width=True)
+
+st.subheader("Where wastage accumulates")
+treemap_data = filtered.groupby(["state", "district", "block"], as_index=False).agg(wastage=("wastage_kg", "sum"))
+treemap_data["block"] = treemap_data["block"].replace("", "Unknown block").fillna("Unknown block")
+fig_tree = px.treemap(treemap_data, path=[px.Constant("India"), "state", "district", "block"], values="wastage", color="wastage", color_continuous_scale=["#E6F0E9", "#6F9B83", "#204F3E"], hover_data={"wastage": ":,.1f"})
+fig_tree.update_layout(height=520, paper_bgcolor=PLOT_BG, margin=dict(l=8,r=8,t=35,b=8), font=dict(color="#203A30"))
+st.plotly_chart(fig_tree, use_container_width=True)
+
+st.subheader("District performance")
+district_rank = filtered.groupby(["state", "district"], as_index=False).agg(
+    wastage=("wastage_kg", "sum"), distribution=("distributed_stock_kg", "sum")
+)
+district_rank["wastage_share"] = (district_rank["wastage"] / district_rank["distribution"].replace(0, float("nan"))) * 100
+district_rank = district_rank.dropna(subset=["wastage_share"])
+best_worst_left, best_worst_right = st.columns(2, gap="medium")
+with best_worst_left:
+    st.markdown("**Top 10 · Highest wastage share**")
+    st.dataframe(district_rank.nlargest(10, "wastage_share").rename(columns={"state":"State","district":"District","wastage":"Wastage (kg)","wastage_share":"Wastage (%)"}), hide_index=True, use_container_width=True)
+with best_worst_right:
+    st.markdown("**Bottom 10 · Lowest wastage share**")
+    st.dataframe(district_rank.nsmallest(10, "wastage_share").rename(columns={"state":"State","district":"District","wastage":"Wastage (kg)","wastage_share":"Wastage (%)"}), hide_index=True, use_container_width=True)
+
+st.subheader("Risk profile and operational drivers")
+risk_col, scatter_col = st.columns(2, gap="medium")
+with risk_col:
+    risk_split = filtered["risk_level"].value_counts().rename_axis("Risk level").reset_index(name="Records")
+    fig_risk = px.pie(risk_split, names="Risk level", values="Records", hole=.62, color="Risk level",
+                      color_discrete_map={"Low":COLORS["sage"],"Medium":COLORS["gold"],"High":COLORS["rust"],"Unknown":"#A7AAA2"})
+    fig_risk.update_traces(textposition="inside", textinfo="percent+label")
+    fig_risk.update_layout(height=390, paper_bgcolor=PLOT_BG, margin=dict(l=10,r=10,t=30,b=10), font=dict(color="#203A30"))
+    st.plotly_chart(fig_risk, use_container_width=True)
+with scatter_col:
+    fig_scatter = px.scatter(filtered, x="damaged_stock_kg", y="wastage_percent", color="risk_level",
+                             size="wastage_kg", hover_data=["state","district","commodity","month"],
+                             color_discrete_map={"Low":COLORS["sage"],"Medium":COLORS["gold"],"High":COLORS["rust"]})
+    fig_scatter.update_layout(xaxis_title="Damaged stock (kg)", yaxis_title="Wastage (%)")
+    polish(fig_scatter, 390)
+    st.plotly_chart(fig_scatter, use_container_width=True)
+
+delay_col, capacity_col = st.columns(2, gap="medium")
+with delay_col:
+    fig_delay = px.box(filtered, x="delay_band", y="wastage_percent", color="delay_band",
+                       category_orders={"delay_band":["0–3 days","4–7 days","8–10 days","11–60 days","60+ days"]},
+                       color_discrete_sequence=[COLORS["sage"],COLORS["blue"],COLORS["gold"],COLORS["rust"],COLORS["green"]])
+    fig_delay.update_layout(xaxis_title="Delivery delay", yaxis_title="Wastage (%)", showlegend=False)
+    polish(fig_delay, 390)
+    st.plotly_chart(fig_delay, use_container_width=True)
+with capacity_col:
+    capacity_summary = filtered.groupby("capacity_status", as_index=False).agg(
+        wastage=("wastage_kg","sum"), distribution=("distributed_stock_kg","sum"), records=("wastage_kg","size")
+    )
+    capacity_summary["wastage_share"] = (capacity_summary["wastage"] / capacity_summary["distribution"].replace(0,float("nan"))) * 100
+    fig_capacity = px.bar(capacity_summary, x="capacity_status", y="wastage_share", color="capacity_status",
+                          text=capacity_summary["wastage_share"].map(lambda x: f"{x:.1f}%" if pd.notna(x) else "N/A"),
+                          color_discrete_map={"Over capacity":COLORS["rust"],"Within capacity":COLORS["green"]})
+    fig_capacity.update_layout(xaxis_title="Storage status", yaxis_title="Wastage share (%)", showlegend=False)
+    polish(fig_capacity, 390)
+    st.plotly_chart(fig_capacity, use_container_width=True)
+
+st.caption("All figures are calculated from the selected dataset records. Wastage share is total wastage divided by total distributed quantity; over-capacity means opening stock plus received stock exceeds stated storage capacity.")
