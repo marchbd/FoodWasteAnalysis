@@ -281,14 +281,13 @@ else:
 
     st.subheader("How it works")
     step_cols = st.columns(3, gap="medium")
-    step_cols[0].markdown("**01 · Dataset**\\n\\nLocation, demand, stock and delivery details form the model inputs.")
-    step_cols[1].markdown("**02 · Stage 1: Distribution**\\n\\nThe first CatBoost model estimates how much stock will be distributed.")
-    step_cols[2].markdown("**03 · Stage 2: Wastage**\\n\\nThe second model uses the inputs and predicted distribution to estimate wastage.")
+    step_cols[0].markdown("**01 · Dataset**\n\nLocation, demand, stock and delivery details form the model inputs.")
+    step_cols[1].markdown("**02 · Stage 1: Distribution**\n\nThe first CatBoost model estimates how much stock will be distributed.")
+    step_cols[2].markdown("**03 · Stage 2: Wastage**\n\nThe second model uses the inputs and predicted distribution to estimate wastage.")
 
     from prediction.pipeline import load_metrics
     model_metrics = load_metrics() or {}
     st.subheader("Model evaluation")
-    st.caption("Chronological held-out test metrics on the generated demonstration dataset.")
     m1, m2 = st.columns(2, gap="medium")
     for col, key, title in [(m1, "stage1_distribution", "Stage 1 · Distribution"), (m2, "stage2_wastage", "Stage 2 · Wastage")]:
         pack = model_metrics.get(key, {})
