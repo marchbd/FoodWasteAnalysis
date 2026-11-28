@@ -158,22 +158,26 @@ with st.form("prediction_inputs"):
         disabled=not models_ready(),
     )
 if submitted:
+    st.session_state["last_prediction_inputs"] = {
+        "state": state,
+        "district": district,
+        "block": block,
+        "commodity": commodity,
+        "prediction_month": prediction_month.strip(),
+        "opening_stock_kg": opening_stock,
+        "received_stock_kg": received_stock,
+        "beneficiaries": beneficiaries,
+        "transactions": transactions,
+        "storage_capacity_kg": storage_capacity,
+        "storage_days": storage_days,
+        "delivery_delay_days": delivery_delay,
+        "previous_wastage_kg": previous_wastage,
+    }
+
+if st.session_state.get("last_prediction_inputs"):
     try:
-        result = predict_food_waste({
-            "state": state,
-            "district": district,
-            "block": block,
-            "commodity": commodity,
-            "prediction_month": prediction_month.strip(),
-            "opening_stock_kg": opening_stock,
-            "received_stock_kg": received_stock,
-            "beneficiaries": beneficiaries,
-            "transactions": transactions,
-            "storage_capacity_kg": storage_capacity,
-            "storage_days": storage_days,
-            "delivery_delay_days": delivery_delay,
-            "previous_wastage_kg": previous_wastage,
-        })
+        prediction_inputs = st.session_state["last_prediction_inputs"]
+        result = predict_food_waste(prediction_inputs)
         st.markdown(
             '<div id="prediction-results-anchor" style="scroll-margin-top: 0;"></div>',
             unsafe_allow_html=True,
@@ -217,19 +221,8 @@ if submitted:
                 forecast_wastage = wastage
             else:
                 forecast_inputs = {
-                    "state": state,
-                    "district": district,
-                    "block": block,
-                    "commodity": commodity,
+                    **prediction_inputs,
                     "prediction_month": forecast_month,
-                    "opening_stock_kg": opening_stock,
-                    "received_stock_kg": received_stock,
-                    "beneficiaries": beneficiaries,
-                    "transactions": transactions,
-                    "storage_capacity_kg": storage_capacity,
-                    "storage_days": storage_days,
-                    "delivery_delay_days": delivery_delay,
-                    "previous_wastage_kg": previous_wastage,
                 }
                 forecast_result = predict_food_waste(forecast_inputs)
                 forecast_distribution = max(0.0, float(forecast_result["predicted_distributed_stock_kg"]))
@@ -384,6 +377,51 @@ if submitted:
                 </style>
                 """
                 st.components.v1.html(risk_chart_html, height=405, scrolling=False)
+
+        # Actionable guidance is based on the submitted operating inputs and model estimate.
+        st.subheader("Operational recommendations")
+        recommendations = []
+        stock_load = float(prediction_inputs["opening_stock_kg"]) + float(prediction_inputs["received_stock_kg"])
+        capacity = float(prediction_inputs["storage_capacity_kg"])
+        if stock_load > capacity:
+            recommendations.append(("Storage over capacity", "Reduce or stagger incoming stock so opening stock plus receipts stay within stated storage capacity."))
+        if int(prediction_inputs["delivery_delay_days"]) > 10:
+            recommendations.append(("Delivery delay is high", "Arrange faster delivery or revise dispatch scheduling; the submitted delay exceeds 10 days."))
+        if int(prediction_inputs["storage_days"]) > 30:
+            recommendations.append(("Long storage duration", "Prioritise stock rotation and first-expiry-first-out handling to reduce prolonged storage."))
+        if current_risk is not None and current_risk >= 20:
+            recommendations.append(("Elevated predicted wastage share", "Review storage conditions, handling and demand estimates before confirming the next stock cycle."))
+        if not recommendations:
+            recommendations.append(("Inputs within the selected checks", "Continue monitoring stock levels, delivery timing and monthly wastage trends."))
+        for heading, advice in recommendations:
+            st.info(f"**{heading}** — {advice}")
+
+        st.subheader("What-if analysis")
+        st.caption("Adjust storage duration or delivery delay to recalculate the model estimate immediately. Other submitted inputs stay the same.")
+        whatif_col1, whatif_col2 = st.columns(2, gap="medium")
+        with whatif_col1:
+            scenario_storage_days = st.slider(
+                "Scenario storage duration (days)", 1, 90,
+                int(prediction_inputs["storage_days"]), key="whatif_storage_days"
+            )
+        with whatif_col2:
+            scenario_delay = st.slider(
+                "Scenario delivery delay (days)", 0, 60,
+                int(prediction_inputs["delivery_delay_days"]), key="whatif_delivery_delay"
+            )
+        scenario_inputs = {
+            **prediction_inputs,
+            "storage_days": scenario_storage_days,
+            "delivery_delay_days": scenario_delay,
+        }
+        scenario_result = predict_food_waste(scenario_inputs)
+        scenario_distribution = max(0.0, float(scenario_result["predicted_distributed_stock_kg"]))
+        scenario_wastage = max(0.0, float(scenario_result["predicted_wastage_kg"]))
+        scenario_risk = (scenario_wastage / scenario_distribution * 100) if scenario_distribution else 0.0
+        scenario_metrics = st.columns(3)
+        scenario_metrics[0].metric("Scenario wastage", f"{scenario_wastage:,.2f} kg", f"{scenario_wastage - wastage:+,.2f} kg vs submitted")
+        scenario_metrics[1].metric("Scenario risk", f"{scenario_risk:.1f}%", f"{scenario_risk - (current_risk or 0):+.1f} pp vs submitted")
+        scenario_metrics[2].metric("Scenario distribution", f"{scenario_distribution:,.2f} kg")
 
         if distributed > 0 and wastage <= distributed:
             with st.expander("See How?"):
