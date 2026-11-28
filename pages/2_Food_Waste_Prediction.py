@@ -158,6 +158,8 @@ with st.form("prediction_inputs"):
         disabled=not models_ready(),
     )
 if submitted:
+    st.session_state["whatif_storage_days"] = int(storage_days)
+    st.session_state["whatif_delivery_delay"] = int(delivery_delay)
     st.session_state["last_prediction_inputs"] = {
         "state": state,
         "district": district,
@@ -178,27 +180,27 @@ if st.session_state.get("last_prediction_inputs"):
     try:
         prediction_inputs = st.session_state["last_prediction_inputs"]
         result = predict_food_waste(prediction_inputs)
-        st.markdown(
-            '<div id="prediction-results-anchor" style="scroll-margin-top: 0;"></div>',
-            unsafe_allow_html=True,
-        )
-        scroll_trigger = uuid.uuid4().hex
-        scroll_html = """
-            <script>
-              // This component is uniquely refreshed for every Predict submission.
-              window.setTimeout(() => {
-                try {
-                  const doc = window.parent.document;
-                  const target = doc.getElementById("prediction-results-anchor");
-                  if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-                } catch (error) {
-                  console.warn("Could not scroll to prediction results:", error);
-                }
-              }, 400);
-            </script>
-            <!-- scroll-trigger: """ + scroll_trigger + """ -->
-        """
-        st.components.v1.html(scroll_html, height=1, scrolling=False)
+        if submitted:
+            st.markdown(
+                '<div id="prediction-results-anchor" style="scroll-margin-top: 0;"></div>',
+                unsafe_allow_html=True,
+            )
+            scroll_trigger = uuid.uuid4().hex
+            scroll_html = """
+                <script>
+                  window.setTimeout(() => {
+                    try {
+                      const doc = window.parent.document;
+                      const target = doc.getElementById("prediction-results-anchor");
+                      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+                    } catch (error) {
+                      console.warn("Could not scroll to prediction results:", error);
+                    }
+                  }, 400);
+                </script>
+                <!-- scroll-trigger: """ + scroll_trigger + """ -->
+            """
+            st.components.v1.html(scroll_html, height=1, scrolling=False)
         st.subheader("Prediction results")
         m1, m2 = st.columns(2)
         m1.metric("Predicted distributed quantity", f"{result['predicted_distributed_stock_kg']:,.2f} kg")
@@ -208,7 +210,7 @@ if st.session_state.get("last_prediction_inputs"):
         wastage = max(0.0, float(result["predicted_wastage_kg"]))
 
         # Forecast the submitted month and the following two months.
-        current_period = datetime.strptime(prediction_month.strip(), "%Y-%m")
+        current_period = datetime.strptime(prediction_inputs["prediction_month"].strip(), "%Y-%m")
         forecast_points = []
         for offset in range(3):
             month_index = current_period.month - 1 + offset
