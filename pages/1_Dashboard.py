@@ -115,7 +115,7 @@ def polish(fig, height=390):
     return fig
 
 st.subheader("India · State wastage map")
-st.caption("States are shaded by the selected period's weighted wastage share. Only states represented in the filtered dataset are coloured.")
+st.caption("States are shaded by the selected period's weighted wastage share. Only states represented in the filtered dataset are coloured. Boundary geometry: DataMeet India via GeoDataViewer (CC BY 2.5 India; 2011 boundary vintage).")
 state_map = filtered.groupby("state", as_index=False).agg(
     wastage=("wastage_kg", "sum"), distribution=("distributed_stock_kg", "sum")
 )
