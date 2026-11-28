@@ -257,7 +257,46 @@ else:
     </script>
     """
     st.components.v1.html(metrics_html, height=225, scrolling=False)
+    total_wastage = float(data["wastage_kg"].sum())
+    total_distribution = float(data["distributed_stock_kg"].sum())
+    average_wastage_pct = (total_wastage / total_distribution * 100) if total_distribution else 0.0
+    state_summary = data.groupby("state").agg(
+        wastage=("wastage_kg", "sum"),
+        distribution=("distributed_stock_kg", "sum"),
+    )
+    state_summary["risk_pct"] = (state_summary["wastage"] / state_summary["distribution"].replace(0, float("nan"))) * 100
+    worst_state = state_summary["risk_pct"].idxmax() if state_summary["risk_pct"].notna().any() else "N/A"
+    worst_risk = float(state_summary.loc[worst_state, "risk_pct"]) if worst_state != "N/A" else 0.0
+    insight_cols = st.columns(3, gap="medium")
+    insight_cols[0].metric("Total recorded wastage", f"{total_wastage:,.0f} kg")
+    insight_cols[1].metric("Average wastage share", f"{average_wastage_pct:.1f}%")
+    insight_cols[2].metric("Highest-risk state", str(worst_state), f"{worst_risk:.1f}% wastage share")
     st.markdown('<div class="dataset-note">Location dropdowns show only states, districts and blocks represented in this dataset.</div>', unsafe_allow_html=True)
+
+    st.subheader("Top 3 states by wastage risk")
+    top_states = state_summary.dropna(subset=["risk_pct"]).sort_values("risk_pct", ascending=False).head(3)
+    risk_cols = st.columns(3, gap="medium")
+    for col, (state_name, row) in zip(risk_cols, top_states.iterrows()):
+        col.metric(str(state_name), f"{row['risk_pct']:.1f}%", f"{row['wastage']:,.0f} kg wastage")
+
+    st.subheader("How it works")
+    step_cols = st.columns(3, gap="medium")
+    step_cols[0].markdown("**01 · Dataset**\\n\\nLocation, demand, stock and delivery details form the model inputs.")
+    step_cols[1].markdown("**02 · Stage 1: Distribution**\\n\\nThe first CatBoost model estimates how much stock will be distributed.")
+    step_cols[2].markdown("**03 · Stage 2: Wastage**\\n\\nThe second model uses the inputs and predicted distribution to estimate wastage.")
+
+    from prediction.pipeline import load_metrics
+    model_metrics = load_metrics() or {}
+    st.subheader("Model evaluation")
+    st.caption("Chronological held-out test metrics on the generated demonstration dataset.")
+    m1, m2 = st.columns(2, gap="medium")
+    for col, key, title in [(m1, "stage1_distribution", "Stage 1 · Distribution"), (m2, "stage2_wastage", "Stage 2 · Wastage")]:
+        pack = model_metrics.get(key, {})
+        with col:
+            st.markdown(f"**{title}**")
+            badge_cols = st.columns(2)
+            badge_cols[0].metric("R²", f"{pack.get('r2', 0):.3f}" if pack else "N/A")
+            badge_cols[1].metric("MAE", f"{pack.get('mae', 0):,.1f} kg" if pack else "N/A")
 
 st.divider()
 
