@@ -1,8 +1,3 @@
-import json
-import re
-import unicodedata
-from urllib.request import urlopen
-
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -49,11 +44,6 @@ data["delay_band"] = pd.cut(
     bins=[-1, 3, 7, 10, 60, float("inf")],
     labels=["0–3 days", "4–7 days", "8–10 days", "11–60 days", "60+ days"],
 )
-
-def clean_name(value):
-    value = unicodedata.normalize("NFKD", str(value))
-    value = "".join(ch for ch in value if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z0-9]", "", value.lower())
 
 st.subheader("Explore the data")
 filter_cols = st.columns(4, gap="medium")
@@ -114,46 +104,6 @@ def polish(fig, height=390):
     fig.update_yaxes(gridcolor=GRID, zerolinecolor=GRID, title_font_color="#203A30")
     return fig
 
-st.subheader("India · State wastage map")
-st.caption("States are shaded by the selected period's weighted wastage share. Only states represented in the filtered dataset are coloured. Boundary geometry: DataMeet India via GeoDataViewer (CC BY 2.5 India; 2011 boundary vintage).")
-state_map = filtered.groupby("state", as_index=False).agg(
-    wastage=("wastage_kg", "sum"), distribution=("distributed_stock_kg", "sum")
-)
-state_map["wastage_share"] = (state_map["wastage"] / state_map["distribution"].replace(0, float("nan"))) * 100
-
-@st.cache_data(ttl=86400, show_spinner=False)
-def load_india_geojson():
-    url = "https://static.geodataviewer.com/datasets/india-states.geojson"
-    with urlopen(url, timeout=12) as response:
-        return json.loads(response.read().decode("utf-8"))
-
-try:
-    india_geo = load_india_geojson()
-    feature_names = {}
-    for feature in india_geo.get("features", []):
-        props = feature.get("properties", {})
-        feature_names[clean_name(props.get("shapeName", ""))] = props.get("shapeName", "")
-    state_map["map_state"] = state_map["state"].map(lambda name: feature_names.get(clean_name(name)))
-    map_data = state_map.dropna(subset=["map_state", "wastage_share"])
-    if not map_data.empty:
-        fig_map = px.choropleth(
-            map_data, geojson=india_geo, locations="map_state",
-            featureidkey="properties.shapeName", color="wastage_share",
-            color_continuous_scale=["#E6F0E9", "#83B69A", "#246247", "#A94E3D"],
-            hover_name="state",
-            hover_data={"wastage_share": ":.2f", "wastage": ":,.0f", "distribution": ":,.0f", "map_state": False},
-            labels={"wastage_share": "Wastage share (%)", "wastage": "Wastage (kg)", "distribution": "Distribution (kg)"},
-        )
-        fig_map.update_geos(fitbounds="locations", visible=False, bgcolor=PLOT_BG)
-        fig_map.update_layout(height=520, paper_bgcolor=PLOT_BG, margin=dict(l=0, r=0, t=12, b=0), coloraxis_colorbar=dict(title="Wastage %"))
-        st.plotly_chart(fig_map, use_container_width=True)
-    else:
-        st.info("No selected states could be matched to the map boundary names.")
-except Exception:
-    st.info("The state boundary file could not be loaded. The ranked state snapshot below remains available.")
-top_state = state_map.sort_values("wastage_share", ascending=False).head(5)
-st.dataframe(top_state.rename(columns={"state":"State","wastage":"Wastage (kg)","distribution":"Distribution (kg)","wastage_share":"Wastage share (%)"}), hide_index=True, use_container_width=True)
-
 st.subheader("Seasonality · State × month")
 heat = filtered.groupby(["state", "month"], as_index=False).agg(
     wastage=("wastage_kg", "sum"), distribution=("distributed_stock_kg", "sum")
@@ -161,7 +111,7 @@ heat = filtered.groupby(["state", "month"], as_index=False).agg(
 heat["wastage_share"] = (heat["wastage"] / heat["distribution"].replace(0, float("nan"))) * 100
 heat_pivot = heat.pivot(index="state", columns="month", values="wastage_share").fillna(0)
 if not heat_pivot.empty:
-    fig_heat = px.imshow(heat_pivot, aspect="auto", color_continuous_scale=["#F3F1E8", "#A9C9B2", "#204F3E"], labels=dict(x="Month", y="State", color="Wastage %"))
+    fig_heat = px.imshow(heat_pivot, aspect="auto", color_continuous_scale=["#F7F0E8", "#E8B86D", "#D97757", "#873B5C", "#43233F"], labels=dict(x="Month", y="State", color="Wastage %"))
     polish(fig_heat, max(360, 28 * len(heat_pivot) + 110))
     st.plotly_chart(fig_heat, use_container_width=True)
 
