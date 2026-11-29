@@ -208,6 +208,8 @@ if st.session_state.get("last_prediction_inputs"):
 
         distributed = max(0.0, float(result["predicted_distributed_stock_kg"]))
         wastage = max(0.0, float(result["predicted_wastage_kg"]))
+        total_available_stock = max(0.0, float(prediction_inputs["opening_stock_kg"]) + float(prediction_inputs["received_stock_kg"]))
+        usable_stock = max(0.0, total_available_stock - wastage)
 
         # Forecast the submitted month and the following two months.
         current_period = datetime.strptime(prediction_inputs["prediction_month"].strip(), "%Y-%m")
@@ -230,7 +232,7 @@ if st.session_state.get("last_prediction_inputs"):
                 forecast_distribution = max(0.0, float(forecast_result["predicted_distributed_stock_kg"]))
                 forecast_wastage = max(0.0, float(forecast_result["predicted_wastage_kg"]))
 
-            risk = (forecast_wastage / forecast_distribution * 100) if forecast_distribution > 0 else None
+            risk = (forecast_wastage / total_available_stock * 100) if total_available_stock > 0 else None
             forecast_points.append({
                 "month": forecast_date.strftime("%B"),
                 "year": forecast_year,
@@ -238,19 +240,19 @@ if st.session_state.get("last_prediction_inputs"):
             })
 
         current_risk = forecast_points[0]["risk"]
-        st.subheader("Distribution breakdown")
+        st.subheader("Stock usability breakdown")
         chart_col, risk_col = st.columns([1.55, 1], gap="medium")
 
         with chart_col:
-            if distributed <= 0:
-                st.info("A doughnut breakdown is unavailable because the predicted distributed quantity is zero.")
-            elif wastage > distributed:
+            if total_available_stock <= 0:
+                st.info("A stock usability breakdown is unavailable because total available stock is zero.")
+            elif wastage > total_available_stock:
                 st.warning(
-                    "Predicted wastage is higher than predicted distributed quantity, "
-                    "so a distribution breakdown would be misleading. Please review the inputs."
+                    "Predicted wastage is higher than total available stock, "
+                    "so a stock usability breakdown would be misleading. Please review the inputs."
                 )
             else:
-                usable = distributed - wastage
+                usable = usable_stock
                 wastage_pct = current_risk
                 circumference = 2 * 3.141592653589793 * 108
                 usable_arc = circumference * (usable / distributed)
@@ -258,7 +260,7 @@ if st.session_state.get("last_prediction_inputs"):
                 wastage_start_angle = 360 * (usable / distributed)
                 donut_html = f"""
                 <div class="donut-wrap">
-                  <svg class="donut-svg" viewBox="0 0 300 300" role="img" aria-label="Usable quantity {usable:,.2f} kilograms and predicted wastage {wastage:,.2f} kilograms">
+                  <svg class="donut-svg" viewBox="0 0 300 300" role="img" aria-label="Usable stock {usable:,.2f} kilograms and predicted shop wastage {wastage:,.2f} kilograms">
                     <circle cx="150" cy="150" r="108" fill="none" stroke="rgba(148,163,184,.13)" stroke-width="46"/>
                     <circle cx="150" cy="150" r="108" fill="none" stroke="#204F3E" stroke-width="46"
                             stroke-linecap="butt" transform="rotate(-90 150 150)"
@@ -291,7 +293,7 @@ if st.session_state.get("last_prediction_inputs"):
                 """
                 st.components.v1.html(donut_html, height=350, scrolling=False)
                 usable_col, wastage_col = st.columns(2)
-                usable_col.metric("Usable quantity", f"{usable:,.2f} kg")
+                usable_col.metric("Usable stock at shop", f"{usable:,.2f} kg")
                 wastage_col.metric("Wastage share", f"{wastage_pct:.1f}%")
 
         with risk_col:
@@ -419,7 +421,7 @@ if st.session_state.get("last_prediction_inputs"):
         scenario_result = predict_food_waste(scenario_inputs)
         scenario_distribution = max(0.0, float(scenario_result["predicted_distributed_stock_kg"]))
         scenario_wastage = max(0.0, float(scenario_result["predicted_wastage_kg"]))
-        scenario_risk = (scenario_wastage / scenario_distribution * 100) if scenario_distribution else 0.0
+        scenario_risk = (scenario_wastage / total_available_stock * 100) if total_available_stock > 0 else 0.0
         scenario_metrics = st.columns(3)
         scenario_metrics[0].metric("Scenario wastage", f"{scenario_wastage:,.2f} kg", f"{scenario_wastage - wastage:+,.2f} kg vs submitted")
         scenario_metrics[1].metric("Scenario risk", f"{scenario_risk:.1f}%", f"{scenario_risk - (current_risk or 0):+.1f} pp vs submitted")
@@ -427,8 +429,9 @@ if st.session_state.get("last_prediction_inputs"):
 
         if distributed > 0 and wastage <= distributed:
             with st.expander("See How?"):
-                st.latex(r"\text{Usable quantity (kg)} = \text{Predicted distribution (kg)} - \text{Predicted wastage (kg)}")
-                st.latex(r"\text{Wastage share (\%)} = \frac{\text{Predicted wastage (kg)}}{\text{Predicted distribution (kg)}} \times 100")
+                st.latex(r"\text{Total available stock (kg)} = \text{Opening stock (kg)} + \text{Received stock (kg)}")
+                st.latex(r"\text{Usable stock (kg)} = \text{Total available stock (kg)} - \text{Predicted wastage (kg)}")
+                st.latex(r"\text{Wastage share (\%)} = \frac{\text{Predicted wastage (kg)}}{\text{Total available stock (kg)}} \times 100")
 
     except Exception as exc:
         st.error(f"Could not generate prediction: {exc}")
