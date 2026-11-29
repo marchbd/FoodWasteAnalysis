@@ -79,15 +79,13 @@ if filtered.empty:
 total_waste = float(filtered["wastage_kg"].sum())
 total_distribution = float(filtered["distributed_stock_kg"].sum())
 average_risk = (total_waste / total_distribution * 100) if total_distribution else 0.0
-high_share = float((filtered["risk_level"] == "High").mean() * 100)
 damaged_total = float(filtered["damaged_stock_kg"].sum())
 
 st.subheader("At a glance")
-kpis = st.columns(4, gap="medium")
+kpis = st.columns(3, gap="medium")
 kpis[0].metric("Total wastage", f"{total_waste:,.0f} kg")
 kpis[1].metric("Average wastage share", f"{average_risk:.1f}%")
-kpis[2].metric("High-risk records", f"{high_share:.1f}%")
-kpis[3].metric("Damaged stock", f"{damaged_total:,.0f} kg")
+kpis[2].metric("Damaged stock", f"{damaged_total:,.0f} kg")
 
 COLORS = {"green": "#204F3E", "sage": "#6F9B83", "rust": "#B85F4C", "gold": "#D99A3D", "blue": "#3977A8"}
 PLOT_BG = "#FBFAF5"
