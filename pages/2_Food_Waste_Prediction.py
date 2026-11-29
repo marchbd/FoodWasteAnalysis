@@ -423,8 +423,8 @@ if st.session_state.get("last_prediction_inputs"):
         scenario_wastage = max(0.0, float(scenario_result["predicted_wastage_kg"]))
         scenario_risk = (scenario_wastage / total_available_stock * 100) if total_available_stock > 0 else 0.0
         scenario_metrics = st.columns(3)
-        scenario_metrics[0].metric("Scenario wastage", f"{scenario_wastage:,.2f} kg", f"{scenario_wastage - wastage:+,.2f} kg vs submitted")
-        scenario_metrics[1].metric("Scenario risk", f"{scenario_risk:.1f}%", f"{scenario_risk - (current_risk or 0):+.1f} pp vs submitted")
+        scenario_metrics[0].metric("Scenario wastage", f"{scenario_wastage:,.2f} kg")
+        scenario_metrics[1].metric("Scenario risk", f"{scenario_risk:.1f}%")
         scenario_metrics[2].metric("Scenario distribution", f"{scenario_distribution:,.2f} kg")
 
         if distributed > 0 and wastage <= distributed:
