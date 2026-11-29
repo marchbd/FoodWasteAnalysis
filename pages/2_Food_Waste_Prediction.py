@@ -255,9 +255,9 @@ if st.session_state.get("last_prediction_inputs"):
                 usable = usable_stock
                 wastage_pct = current_risk
                 circumference = 2 * 3.141592653589793 * 108
-                usable_arc = circumference * (usable / distributed)
-                wastage_arc = circumference * (wastage / distributed)
-                wastage_start_angle = 360 * (usable / distributed)
+                usable_arc = circumference * (usable / total_available_stock)
+                wastage_arc = circumference * (wastage / total_available_stock)
+                wastage_start_angle = 360 * (usable / total_available_stock)
                 donut_html = f"""
                 <div class="donut-wrap">
                   <svg class="donut-svg" viewBox="0 0 300 300" role="img" aria-label="Usable stock {usable:,.2f} kilograms and predicted shop wastage {wastage:,.2f} kilograms">
